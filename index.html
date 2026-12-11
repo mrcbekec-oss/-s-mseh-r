@@ -173,11 +173,13 @@ td:first-child{border-radius:12px 0 0 12px;font-weight:900}td:last-child{border-
 <script>
 // ====== FIREBASE AYARI: Firebase konsolundan kendi config'ini yapıştır ======
 const firebaseConfig = {
-  apiKey: "BURAYA_API_KEY",
-  authDomain: "PROJE.firebaseapp.com",
-  databaseURL: "https://PROJE-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "PROJE",
-  appId: "BURAYA_APP_ID"
+  apiKey: "AIzaSyB8H0ZqeHK73gwu_AWMqZLFYjWTKZNTDn8",
+  authDomain: "sssss-5145e.firebaseapp.com",
+  databaseURL: "https://sssss-5145e-default-rtdb.firebaseio.com",
+  projectId: "sssss-5145e",
+  storageBucket: "sssss-5145e.firebasestorage.app",
+  messagingSenderId: "699110709721",
+  appId: "1:699110709721:web:0ae0abdebfc73c9a5ce1c8"
 };
 // ===========================================================================
 firebase.initializeApp(firebaseConfig);
@@ -200,7 +202,13 @@ const now = () => Date.now() + offset;
 
 let code = null, room = null, roomRef = null, timerInt = null, saveTo = null, renderedRound = null;
 
-function toast(m){ const t=$('toast'); t.textContent=m; t.classList.remove('hidden'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.add('hidden'),2500); }
+function withTimeout(pr, ms=8000){ return Promise.race([pr, new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]); }
+function dbErr(e){ console.error(e); const m=String(e&&e.message||e);
+  if(/permission/i.test(m)) toast('Veritabanı izni yok: Firebase > Realtime Database > Rules kısmını yayınla');
+  else if(/timeout/i.test(m)) toast('Veritabanına bağlanılamadı: Realtime Database oluşturuldu mu, databaseURL doğru mu?');
+  else toast('Hata: '+m); }
+window.addEventListener('unhandledrejection', e=>dbErr(e.reason));
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.remove('hidden'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.add('hidden'),5000); }
 function show(id){ ['scrHome','scrLobby','scrPlay','scrReview','scrResult','scrOver'].forEach(s=>$(s).classList.toggle('hidden', s!==id)); }
 function lvGrid(el, used=[]){ el.innerHTML = Object.entries(LETTERS).map(([l,v])=>`<div class="${used.includes(l)?'used':''}"><b>${l}</b><span>${v} puan</span></div>`).join(''); }
 lvGrid($('lvHome'));
@@ -216,16 +224,16 @@ $('btnCreate').onclick = async () => {
   const name = getName(); if(!name) return;
   const chars='ABCDEFGHJKLMNPRSTUVYZ23456789'; let c='';
   for(let i=0;i<5;i++) c+=chars[Math.floor(Math.random()*chars.length)];
-  await db.ref('rooms/'+c).set({ host: myId, status:'lobby', round:0, created: firebase.database.ServerValue.TIMESTAMP,
-    settings:{ rounds:5, duration:90, cats: DEF_CATS } });
-  enter(c, name);
+  try { await withTimeout(db.ref('rooms/'+c).set({ host: myId, status:'lobby', round:0, created: firebase.database.ServerValue.TIMESTAMP,
+    settings:{ rounds:5, duration:90, cats: DEF_CATS } }));
+  await enter(c, name); } catch(e){ dbErr(e); }
 };
 $('btnJoin').onclick = async () => {
   const name = getName(); if(!name) return;
   const c = $('inCode').value.trim().toUpperCase(); if(!c) return toast('Oda kodunu yaz');
-  const s = await db.ref('rooms/'+c+'/host').get();
+  try { const s = await withTimeout(db.ref('rooms/'+c+'/host').get());
   if(!s.exists()) return toast('Oda bulunamadı');
-  enter(c, name);
+  await enter(c, name); } catch(e){ dbErr(e); }
 };
 
 async function enter(c, name){
@@ -235,7 +243,7 @@ async function enter(c, name){
   await pRef.update({ name, online:true, score: ex?.score || 0, joined: ex?.joined || firebase.database.ServerValue.TIMESTAMP });
   pRef.child('online').onDisconnect().set(false);
   history.replaceState(null,'','?oda='+c);
-  roomRef.on('value', s => { room = s.val(); if(room) render(); });
+  roomRef.on('value', s => { room = s.val(); if(room) render(); }, dbErr);
 }
 
 const isHost = () => room && room.host === myId;
