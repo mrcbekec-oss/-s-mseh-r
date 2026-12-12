@@ -59,7 +59,7 @@ td:first-child{border-radius:12px 0 0 12px;font-weight:900}td:last-child{border-
 .podium{display:flex;justify-content:center;align-items:flex-end;gap:12px;margin:20px 0}
 .podium div{background:var(--card2);border-radius:14px 14px 0 0;width:120px;text-align:center;padding:12px 6px;font-weight:900}
 .podium .p1{height:170px;background:linear-gradient(var(--acc),#fb8500);color:#1b1533}.podium .p2{height:130px}.podium .p3{height:100px}
-.big{font-size:40px}
+.big{font-size:40px}.spin{display:inline-block;animation:sp 1.2s ease-in-out infinite}@keyframes sp{50%{transform:scale(1.25) rotate(-15deg)}}
 .chk{display:flex;flex-wrap:wrap;gap:8px}.chk label{background:var(--card2);padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px}
 .chk input{width:auto;margin-right:6px}
 </style>
@@ -81,7 +81,13 @@ td:first-child{border-radius:12px 0 0 12px;font-weight:900}td:last-child{border-
         <button id="btnJoin">Katıl</button>
       </div>
       <br>
-      <button id="btnCreate" class="y" style="width:100%">+ Yeni Oda Kur</button>
+      <button id="btnCreate" class="g" style="width:100%">+ Arkadaşlarla Özel Oda Kur</button>
+      <br><br><h3>Hızlı Oyun</h3>
+      <div class="row">
+        <button id="btnQuickReal" class="y">🌐 Gerçek Oyuncular</button>
+        <button id="btnQuickAI">🤖 Yapay Zeka</button>
+      </div>
+      <p class="mut" style="margin-top:8px">Rastgele rakiplerle hemen oyna.</p>
     </div>
     <div class="card">
       <h2>Nasıl Oynanır?</h2>
@@ -115,6 +121,8 @@ td:first-child{border-radius:12px 0 0 12px;font-weight:900}td:last-child{border-
         <div class="chk" id="setCats"></div><br>
       </div>
       <div id="settingsView" class="mut"></div>
+      <div id="searchBox" class="hidden" style="text-align:center;padding:20px 0"><div class="big spin">🔎</div><h2 style="margin-top:10px">Rakip aranıyor…</h2><p class="mut" id="searchInfo"></p></div>
+      <button id="btnAddBot" class="g" style="width:100%;margin-bottom:10px">+ Yapay Zeka Oyuncu Ekle</button>
       <button id="btnStart" class="y" style="width:100%">Oyunu Başlat ▶</button>
       <p id="waitHost" class="mut" style="text-align:center">Oda sahibinin başlatması bekleniyor…</p>
     </div>
@@ -197,7 +205,7 @@ const up = s => s.toLocaleUpperCase('tr-TR');
 const KEY = s => String(s||'').toLocaleLowerCase('tr-TR').replace(/[çğıöşüâî]/g, ch=>({'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i'}[ch])).replace(/[^a-z]/g,'');
 const DICT = {}; for (const [c, list] of Object.entries(typeof WORDS!=='undefined'?WORDS:{})) DICT[c] = new Set(list.split(',').map(KEY).filter(Boolean));
 // true = sözlükte var, false = sözlükte yok, null = bu kategori için sözlük yok
-const known = (c, a) => DICT[c] ? DICT[c].has(KEY(a)) : null;
+const known = (c, a) => DICT[c] ? DICT[c].has(KEY(a)) : false;  // listesi olmayan kategori de onay ister
 const foundIn = (a, except) => Object.keys(DICT).find(c => c!==except && DICT[c].has(KEY(a)));
 const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('tr-TR');
 const startsOk = (ans, L) => { const a = String(ans||'').trim(); return a.length > 1 && up(a[0]) === L; };
@@ -229,11 +237,7 @@ function getName(){ const n=$('inName').value.trim(); if(!n){toast('Önce adın�
 
 $('btnCreate').onclick = async () => {
   const name = getName(); if(!name) return;
-  const chars='ABCDEFGHJKLMNPRSTUVYZ23456789'; let c='';
-  for(let i=0;i<5;i++) c+=chars[Math.floor(Math.random()*chars.length)];
-  try { await withTimeout(db.ref('rooms/'+c).set({ host: myId, status:'lobby', round:0, created: firebase.database.ServerValue.TIMESTAMP,
-    settings:{ rounds:5, duration:90, cats: DEF_CATS } }));
-  await enter(c, name); } catch(e){ dbErr(e); }
+  try { const c = await makeRoom({ mode:'private' }); await enter(c, name); } catch(e){ dbErr(e); }
 };
 $('btnJoin').onclick = async () => {
   const name = getName(); if(!name) return;
@@ -243,6 +247,13 @@ $('btnJoin').onclick = async () => {
   await enter(c, name); } catch(e){ dbErr(e); }
 };
 
+async function makeRoom(extra){
+  const chars='ABCDEFGHJKLMNPRSTUVYZ23456789'; let c='';
+  for(let i=0;i<5;i++) c+=chars[Math.floor(Math.random()*chars.length)];
+  await withTimeout(db.ref('rooms/'+c).set({ host: myId, status:'lobby', round:0, created: firebase.database.ServerValue.TIMESTAMP,
+    settings:{ rounds:5, duration:90, cats: DEF_CATS }, ...extra }));
+  return c;
+}
 async function enter(c, name){
   code = c; roomRef = db.ref('rooms/'+c);
   const pRef = roomRef.child('players/'+myId);
@@ -250,18 +261,30 @@ async function enter(c, name){
   await pRef.update({ name, online:true, score: ex?.score || 0, joined: ex?.joined || firebase.database.ServerValue.TIMESTAMP });
   pRef.child('online').onDisconnect().set(false);
   history.replaceState(null,'','?oda='+c);
-  roomRef.on('value', s => { room = s.val(); if(room) render(); }, dbErr);
+  await new Promise(res => roomRef.on('value', s => { room = s.val(); if(room) render(); res(); }, e => { dbErr(e); res(); }));
 }
 
 const isHost = () => room && room.host === myId;
 const players = () => Object.entries(room.players||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(a.joined||0)-(b.joined||0));
 const cats = () => room.settings?.cats || DEF_CATS;
+const humans = () => players().filter(p=>!p.bot);
+const rnd = (a,b) => a + Math.random()*(b-a);
+const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+const BOT_NAMES = ['Ayşe','Mert','Elif','Can','Zeynep','Emre','Defne','Burak','Selin','Kerem','Ece','Yusuf','Nehir','Arda','İrem','Ozan','Duru','Efe','Melis','Kaan','Sude','Baran','Ada','Deniz'];
+const POOL = {}; for (const [c, list] of Object.entries(typeof WORDS!=='undefined'?WORDS:{})) POOL[c] = list.split(',').map(w=>w.trim()).filter(w=>w.length>1);
+function botNames(n){ const used = players().map(p=>p.name); return BOT_NAMES.filter(x=>!used.includes(x)).sort(()=>Math.random()-.5).slice(0,n); }
+function addBots(n, ai){
+  const upd = {};
+  botNames(n).forEach((nm,i)=>{ const id='bot_'+Math.random().toString(36).slice(2,8);
+    upd['players/'+id] = { name: ai ? '🤖 '+nm : nm, online:true, score:0, bot:true, skill: rnd(0.75,0.95), joined: Date.now()+i+1 }; });
+  return roomRef.update(upd);
+}
 
 // Host çıkarsa, online olan ilk oyuncu host olur
 function ensureHost(){
   const ps = players(); const h = room.players?.[room.host];
   if (h && h.online) return;
-  const next = ps.find(p=>p.online);
+  const next = ps.find(p=>p.online && !p.bot);
   if (next && next.id === myId) roomRef.child('host').set(myId);
 }
 
@@ -270,6 +293,7 @@ function render(){
   $('hdrInfo').innerHTML = `Oda: <b>${code}</b> · ${esc(room.players?.[myId]?.name||'')}${isHost()?' <span class="badge">HOST</span>':''}`;
   const st = room.status;
   if (st!=='playing') { clearInterval(timerInt); timerInt=null; }
+  if (st==='playing' && isHost()) startBots(); else stopBots();
   if (st==='lobby') renderLobby();
   else if (st==='playing') renderPlay();
   else if (st==='review') renderReview();
@@ -291,10 +315,87 @@ function renderLobby(){
   $('settingsView').classList.toggle('hidden', h);
   $('btnStart').classList.toggle('hidden', !h);
   $('waitHost').classList.toggle('hidden', h);
+  const quick = room.mode==='quick';
+  $('searchBox').classList.toggle('hidden', !quick);
+  $('btnAddBot').classList.toggle('hidden', !h || quick);
+  if (quick){ ['settingsBox','settingsView','btnStart','waitHost'].forEach(x=>$(x).classList.add('hidden'));
+    $('searchInfo').textContent = humans().length+' oyuncu bulundu'; if (h) scheduleQuickStart(); }
   const s = room.settings;
   $('settingsView').innerHTML = `${s.rounds} tur · ${s.duration} sn<br>${cats().join(', ')}<br><br>`;
 }
 $('lobbyCode').onclick = () => { navigator.clipboard?.writeText(location.origin+location.pathname+'?oda='+code); toast('Davet linki kopyalandı!'); };
+
+$('btnAddBot').onclick = () => players().length>=8 ? toast('Oda dolu') : addBots(1, true);
+
+// ---------- HIZLI OYUN ----------
+let quickTimer = null;
+function scheduleQuickStart(){
+  if (quickTimer) return;
+  quickTimer = setTimeout(async () => {
+    quickTimer = null;
+    if (!room || room.status!=='lobby' || room.mode!=='quick' || !isHost()) return;
+    await db.ref('rooms/QUEUE/'+code).remove();
+    const need = Math.max(0, Math.floor(rnd(3,5)) - players().length);   // toplam 3-4 oyuncu
+    if (need) await addBots(need, false);
+    await roomRef.update({ mode:'private' });
+    startRound(1);
+  }, rnd(6000, 11000));
+}
+async function quickReal(){
+  const name = getName(); if(!name) return;
+  try {
+    const pub = (await withTimeout(db.ref('rooms/QUEUE').get())).val() || {};
+    for (const [c, ts] of Object.entries(pub).sort((a,b)=>b[1]-a[1])){
+      if (now()-ts > 60000) { db.ref('rooms/QUEUE/'+c).remove(); continue; }
+      const r = (await db.ref('rooms/'+c).get()).val();
+      if (r && r.status==='lobby' && r.mode==='quick' && Object.keys(r.players||{}).length < 6) return enter(c, name);
+    }
+    const c = await makeRoom({ mode:'quick' });
+    await db.ref('rooms/QUEUE/'+c).set(firebase.database.ServerValue.TIMESTAMP);
+    db.ref('rooms/QUEUE/'+c).onDisconnect().remove();
+    await enter(c, name);
+  } catch(e){ dbErr(e); }
+}
+async function quickAI(){
+  const name = getName(); if(!name) return;
+  try { const c = await makeRoom({ mode:'private' }); await enter(c, name); await addBots(Math.floor(rnd(2,4)), true); startRound(1); }
+  catch(e){ dbErr(e); }
+}
+$('btnQuickReal').onclick = quickReal;
+$('btnQuickAI').onclick = quickAI;
+
+// ---------- BOTLAR (sadece host çalıştırır) ----------
+let botInt = null, botPlans = {}, botRound = null;
+function startBots(){ if (!botInt) botInt = setInterval(botTick, 400); }
+function stopBots(){ clearInterval(botInt); botInt = null; }
+function planBot(b){
+  const L = room.letter, start = room.endsAt - room.settings.duration*1000;
+  let t = start + rnd(4000, 5500);                       // önce biraz düşünür
+  const steps = [...cats()].sort(()=>Math.random()-.5).map(c=>{
+    t += rnd(3500, 6500);                                // her kategori ~5 sn
+    const opts = (POOL[c]||[]).filter(w=>up(w[0])===L);
+    const ok = opts.length && Math.random() < (b.skill||0.85);
+    return { c, at:t, a: ok ? pick(opts) : '' };
+  });
+  return { steps, stopAt: Math.random()<0.45 ? t + rnd(6000, 15000) : null };
+}
+function botTick(){
+  if (!room || room.status!=='playing' || !isHost()) return stopBots();
+  if (botRound !== room.round){ botRound = room.round; botPlans = {}; }
+  const r = room.round, T = now();
+  for (const b of players().filter(p=>p.bot)){
+    const plan = botPlans[b.id] ||= planBot(b);
+    const cur = room.answers?.[r]?.[b.id] || {};
+    const upd = {};
+    plan.steps.forEach(st=>{ if (st.at<=T && cur[st.c]===undefined) upd[st.c] = st.a; });
+    if (Object.keys(upd).length) roomRef.child(`answers/${r}/${b.id}`).update(upd);
+    const allOk = plan.steps.every(st=>st.a);
+    if (plan.stopAt && allOk && T>=plan.stopAt){
+      plan.stopAt = null;
+      roomRef.transaction(c => { if (c && c.status==='playing' && c.round===r){ c.status='review'; c.stoppedBy=b.id; } return c; });
+    }
+  }
+}
 
 $('btnStart').onclick = async () => {
   const cs = [...$('setCats').querySelectorAll('input:checked')].map(i=>i.value);
@@ -360,7 +461,7 @@ $('btnStop').onclick = () => endRound(myId);
 // ---------- KONTROL ----------
 function rejects(r, pid, c){ return Object.keys(room.votes?.[r]?.[pid]?.[c] || {}).length; }
 // Oy, varsayılanı tersine çevirir: sözlükte olan/olmayan kategori fark etmez, diğer oyuncuların çoğunluğu gerekir.
-function flipped(r, pid, c, n){ return n>1 && rejects(r,pid,c)*2 > (n-1); }
+function flipped(r, pid, c, n){ const others = pid.startsWith('bot_') ? n : n-1; return others>0 && rejects(r,pid,c)*2 > others; }
 function isValid(r, pid, c, n){
   const a = room.answers?.[r]?.[pid]?.[c];
   if (!startsOk(a, room.letter)) return false;
@@ -381,7 +482,7 @@ function renderReview(){
       const a = ans[p.id]?.[c] || '';
       if (!startsOk(a, L)) return `<td><div class="ans empty inv">${esc(a)||'—'}</div></td>`;
       const n = rejects(r,p.id,c), mine = p.id===myId, voted = !!room.votes?.[r]?.[p.id]?.[c]?.[myId];
-      const k = known(c, a), inv = !isValid(r,p.id,c,ps.length), other = k===false ? foundIn(a, c) : null;
+      const k = known(c, a), inv = !isValid(r,p.id,c,humans().length), other = k===false ? foundIn(a, c) : null;
       const word = k===false ? 'onay' : 'ret';
       const tag = k===true ? '<span class="tag ok">✓ sözlükte</span>' : k===false ? `<span class="tag q">${other?'bu bir '+other+'!':'? sözlükte yok'}</span>` : '';
       const tip = mine ? 'Kendi cevabın' : k===false ? (voted?'Onayı geri al':'Doğru say (onayla)') : (voted?'Reddi geri al':'Reddet');
@@ -405,7 +506,7 @@ function computeScores(){
   const res = {};
   ps.forEach(p=>res[p.id]={total:0, d:{}});
   for (const c of cats()){
-    const valid = ps.filter(p=>{ const a=ans[p.id]?.[c]; return isValid(r,p.id,c,ps.length); });
+    const valid = ps.filter(p=>{ const a=ans[p.id]?.[c]; return isValid(r,p.id,c,humans().length); });
     const count = {}; valid.forEach(p=>{ const k=norm(ans[p.id][c]); count[k]=(count[k]||0)+1; });
     ps.forEach(p=>{
       let pts = 0;
