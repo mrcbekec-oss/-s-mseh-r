@@ -270,13 +270,13 @@ const cats = () => room.settings?.cats || DEF_CATS;
 const humans = () => players().filter(p=>!p.bot);
 const rnd = (a,b) => a + Math.random()*(b-a);
 const pick = arr => arr[Math.floor(Math.random()*arr.length)];
-const BOT_NAMES = ['Ayşe','Mert','Elif','Can','Zeynep','Emre','Defne','Burak','Selin','Kerem','Ece','Yusuf','Nehir','Arda','İrem','Ozan','Duru','Efe','Melis','Kaan','Sude','Baran','Ada','Deniz'];
+const BOT_NAMES = ['Ayşe','Mert','Elif','Can','Zeynep','Emre','Defne','Burak','Selin','Kerem','Ece','Yusuf','Nehir','Arda','İrem','Ozan','Duru','Efe','Melis','Kaan','Sude','Baran','Ada','Deniz','Ahmet','Mehmet','Fatma','Hatice','Emine','Mustafa','Ali','Hüseyin','Hasan','İbrahim','Murat','Ömer','Yasin','Furkan','Enes','Berk','Batuhan','Onur','Serkan','Tolga','Barış','Volkan','Gökhan','Hakan','Uğur','Umut','Oğuz','Alper','Eren','Cem','Doruk','Kuzey','Poyraz','Çınar','Aras','Alp','Tuna','Rüzgar','Mira','Asya','Azra','Eylül','Ela','Nisa','Beren','Lara','Yağmur','Damla','Büşra','Kübra','Esra','Merve','Gizem','Ceren','Buse','Tuğba','Hande','Pınar','Derya','Özge','Cansu','Ebru','Gamze','Sena','Şevval','Hira','Begüm'];
 const POOL = {}; for (const [c, list] of Object.entries(typeof WORDS!=='undefined'?WORDS:{})) POOL[c] = list.split(',').map(w=>w.trim()).filter(w=>w.length>1);
 function botNames(n){ const used = players().map(p=>p.name); return BOT_NAMES.filter(x=>!used.includes(x)).sort(()=>Math.random()-.5).slice(0,n); }
 function addBots(n, ai){
   const upd = {};
   botNames(n).forEach((nm,i)=>{ const id='bot_'+Math.random().toString(36).slice(2,8);
-    upd['players/'+id] = { name: ai ? '🤖 '+nm : nm, online:true, score:0, bot:true, skill: rnd(0.75,0.95), joined: Date.now()+i+1 }; });
+    upd['players/'+id] = { name: ai ? '🤖 '+nm : nm + String(Math.floor(Math.random()*100)).padStart(2,'0'), online:true, score:0, bot:true, skill: rnd(0.75,0.95), joined: Date.now()+i+1 }; });
   return roomRef.update(upd);
 }
 
